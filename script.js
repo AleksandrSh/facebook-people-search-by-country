@@ -26,17 +26,40 @@
     "Argentina": "103129156394545",
   };
 
+  // Keep it “top recruiting countries” but include Israel by default.
+  // If you want EXACTLY 20, delete entries or adjust this list.
   const COUNTRY_LIST = [
-    "Israel","United States","Canada","United Kingdom","Ireland",
-    "Netherlands","Germany","France","Spain","Portugal","Poland",
-    "Romania","Ukraine","Sweden","Denmark","Switzerland","India",
-    "Pakistan","Philippines","Vietnam","Singapore","Brazil",
-    "Mexico","Argentina"
+    "Israel",
+    "United States",
+    "Canada",
+    "United Kingdom",
+    "Ireland",
+    "Netherlands",
+    "Germany",
+    "France",
+    "Spain",
+    "Portugal",
+    "Poland",
+    "Romania",
+    "Ukraine",
+    "Sweden",
+    "Denmark",
+    "Switzerland",
+    "India",
+    "Pakistan",
+    "Philippines",
+    "Vietnam",
+    "Singapore",
+    "Brazil",
+    "Mexico",
+    "Argentina",
   ];
 
   const LS_KEY = "fb_people_country";
-  const selectedText = (window.getSelection && window.getSelection().toString().trim()) || "";
+  const selectedText =
+    (window.getSelection && window.getSelection().toString().trim()) || "";
 
+  // --- UI modal ---
   const existing = document.getElementById("__fbCountryPeopleSearchModal");
   if (existing) existing.remove();
 
@@ -57,58 +80,137 @@
     padding: 14px 14px 12px;
   `;
 
+  const title = document.createElement("div");
+  title.textContent = "Facebook People search by country";
+  title.style.cssText = "font-size: 16px; font-weight: 650; margin-bottom: 10px;";
+  box.appendChild(title);
+
+  const nameLabel = document.createElement("div");
+  nameLabel.textContent = "Name";
+  nameLabel.style.cssText = "font-size: 12px; opacity: .75; margin: 6px 0 4px;";
+  box.appendChild(nameLabel);
+
   const nameInput = document.createElement("input");
-  nameInput.value = selectedText;
+  nameInput.type = "text";
   nameInput.placeholder = "Type a name (or select text on the page first)";
+  nameInput.value = selectedText;
   nameInput.style.cssText = `
-    width:100%; padding:10px; border:1px solid #d0d7de;
-    border-radius:10px; font-size:14px;
+    width: 100%; box-sizing: border-box;
+    padding: 10px; border: 1px solid #d0d7de; border-radius: 10px;
+    font-size: 14px;
   `;
   box.appendChild(nameInput);
 
+  const countryLabel = document.createElement("div");
+  countryLabel.textContent = "Country";
+  countryLabel.style.cssText = "font-size: 12px; opacity: .75; margin: 10px 0 4px;";
+  box.appendChild(countryLabel);
+
   const countrySelect = document.createElement("select");
+  // NOTE: This is the UI change that prevents the country name from being clipped.
   countrySelect.style.cssText = `
-    width:100%; margin-top:10px; padding:10px 12px;
-    min-height:42px; border-radius:10px;
-    border:1px solid #d0d7de; font-size:14px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    min-height: 42px;
+    line-height: 1.4;
+    border: 1px solid #d0d7de;
+    border-radius: 10px;
+    font-size: 14px;
+    background: #fff;
   `;
 
-  COUNTRY_LIST.forEach(c => {
-    const o = document.createElement("option");
-    o.value = c;
-    o.textContent = c;
-    countrySelect.appendChild(o);
+  COUNTRY_LIST.forEach((c) => {
+    const opt = document.createElement("option");
+    opt.value = c;
+    opt.textContent = c;
+    countrySelect.appendChild(opt);
   });
 
-  const saved = localStorage.getItem(LS_KEY);
-  if (saved && COUNTRY_IDS[saved]) countrySelect.value = saved;
+  const savedCountry = localStorage.getItem(LS_KEY);
+  if (savedCountry && COUNTRY_IDS[savedCountry]) countrySelect.value = savedCountry;
 
   box.appendChild(countrySelect);
 
-  const searchBtn = document.createElement("button");
-  searchBtn.textContent = "Search";
-  searchBtn.style.cssText = `
-    margin-top:12px; padding:9px 12px;
-    background:#1f6feb; color:#fff;
-    border-radius:10px; border:0; cursor:pointer;
+  const help = document.createElement("div");
+  help.style.cssText =
+    "margin-top: 10px; font-size: 12px; opacity: .75; line-height: 1.35;";
+  help.innerHTML = `
+    Missing country ID? Fill it inside the bookmarklet’s <code>COUNTRY_IDS</code> map.
+    To find a working ID: open the country as a Facebook Page (often <code>/pages/Country/NUMBER</code>),
+    or View Page Source → search for <code>associated_page_id</code>.
+  `;
+  box.appendChild(help);
+
+  const actions = document.createElement("div");
+  actions.style.cssText =
+    "display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px;";
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.textContent = "Cancel";
+  cancelBtn.style.cssText = `
+    padding: 9px 12px; border-radius: 10px;
+    border: 1px solid #d0d7de; background: #fff; cursor: pointer;
   `;
 
-  searchBtn.onclick = () => {
-    const name = nameInput.value.trim();
-    const id = COUNTRY_IDS[countrySelect.value];
-    if (!name || !id) return;
+  const goBtn = document.createElement("button");
+  goBtn.textContent = "Search";
+  goBtn.style.cssText = `
+    padding: 9px 12px; border-radius: 10px;
+    border: 1px solid #1f6feb; background: #1f6feb; color: #fff; cursor: pointer;
+    font-weight: 600;
+  `;
 
-    localStorage.setItem(LS_KEY, countrySelect.value);
-    const payload = { city: JSON.stringify({ name:"users_location", args:id }) };
-    const filters = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
-    window.open(
-      `https://www.facebook.com/search/people/?q=${encodeURIComponent(name)}&epa=FILTERS&filters=${encodeURIComponent(filters)}`,
-      "_blank"
-    );
-    overlay.remove();
+  const close = () => overlay.remove();
+  cancelBtn.onclick = close;
+
+  const buildFilters = (countryId) => {
+    // The “city/users_location” hack described by Plessas.
+    // Base64-encode the JSON payload.
+    const payload = {
+      city: JSON.stringify({ name: "users_location", args: String(countryId) }),
+    };
+    return btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
   };
 
-  box.appendChild(searchBtn);
+  goBtn.onclick = () => {
+    const name = nameInput.value.trim();
+    const countryName = countrySelect.value;
+    const countryId = COUNTRY_IDS[countryName];
+
+    if (!name) {
+      nameInput.focus();
+      nameInput.style.borderColor = "#d1242f";
+      return;
+    }
+
+    if (!countryId) {
+      alert(
+        `Missing country ID for: ${countryName}\n\nAdd it to COUNTRY_IDS in the script.`
+      );
+      return;
+    }
+
+    localStorage.setItem(LS_KEY, countryName);
+
+    const filters = buildFilters(countryId);
+    const url = `https://www.facebook.com/search/people/?q=${encodeURIComponent(
+      name
+    )}&epa=FILTERS&filters=${encodeURIComponent(filters)}`;
+
+    // Triggered by a click -> much less likely to be blocked.
+    window.open(url, "_blank", "noopener,noreferrer");
+    close();
+  };
+
+  actions.appendChild(cancelBtn);
+  actions.appendChild(goBtn);
+  box.appendChild(actions);
+
   overlay.appendChild(box);
   document.body.appendChild(overlay);
+
+  // UX: focus name field, select text if it already exists
+  nameInput.focus();
+  if (nameInput.value) nameInput.select();
 })();
